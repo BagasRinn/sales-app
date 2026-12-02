@@ -16,11 +16,7 @@ import '../app_colors.dart';
 /// Tanpa leluhur [Scrollable] (mis. di test atau halaman statis), header
 /// tampil statis di posisi normalnya.
 class AppStickyHeader extends StatefulWidget {
-  const AppStickyHeader({
-    super.key,
-    required this.header,
-    required this.child,
-  });
+  const AppStickyHeader({super.key, required this.header, required this.child});
 
   /// Blok header (judul kartu + judul kolom) yang menempel saat scroll.
   /// Wajib punya background solid — saat pin, baris [child] menggulung
@@ -84,14 +80,16 @@ class _AppStickyHeaderState extends State<AppStickyHeader> {
     final viewport = RenderAbstractViewport.maybeOf(box);
     if (viewport is RenderBox) {
       final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-      final maxTranslate =
-          (box.size.height - headerHeight).clamp(0.0, double.infinity);
+      final maxTranslate = (box.size.height - headerHeight).clamp(
+        0.0,
+        double.infinity,
+      );
       translate = (-top).clamp(0.0, maxTranslate);
     }
 
     final changed =
         (headerHeight - _headerHeight).abs() > _pinnedThreshold ||
-            (translate - _translate).abs() > _pinnedThreshold;
+        (translate - _translate).abs() > _pinnedThreshold;
     if (!changed || !mounted) return;
     setState(() {
       _headerHeight = headerHeight;
@@ -119,10 +117,18 @@ class _AppStickyHeaderState extends State<AppStickyHeader> {
         ),
         // Header digambar terakhir (di atas badan) dan digeser secara paint
         // saja — layout baris tidak berubah saat pin.
-        SizedBox(
-          width: double.infinity,
-          child: Transform.translate(
-            offset: Offset(0, _translate),
+        //
+        // Transform WAJIB jadi child langsung Stack (bukan dibungkus SizedBox
+        // di luar): hit-test Stack memanggil `hitTest` pada child-nya, dan
+        // `RenderBox.hitTest` milik SizedBox menolak titik di luar kotak
+        // layout aslinya. Saat pinned, header digeser jauh ke bawah, sehingga
+        // seluruh area visualnya berada di luar kotak layout itu dan chip di
+        // dalamnya jadi tidak bisa diklik. RenderTransform tidak memeriksa
+        // ukuran dirinya sendiri, jadi transform dulu baru SizedBox.
+        Transform.translate(
+          offset: Offset(0, _translate),
+          child: SizedBox(
+            width: double.infinity,
             child: KeyedSubtree(
               key: _headerKey,
               child: DecoratedBox(
