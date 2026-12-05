@@ -20,7 +20,8 @@
 #   - memasang Docker Engine + Compose plugin
 #   - firewall UFW (SSH, 80, 443), fail2ban, unattended-upgrades
 #   - timezone Asia/Makassar, swap 2 GB
-#   - hardening SSH (root login & password dimatikan) HANYA kalau key deploy ada
+#   - hardening SSH (login password & root-password dimatikan, root via key)
+#     HANYA kalau key deploy ada
 #
 # Skrip ini idempotent: aman dijalankan ulang.
 
@@ -150,18 +151,30 @@ EOF
 systemctl enable --now unattended-upgrades
 
 if [[ "$DEPLOY_KEY_OK" -eq 1 ]]; then
-  log "hardening SSH (root login & password dimatikan)"
-  cat > /etc/ssh/sshd_config.d/99-sales-hardening.conf <<'EOF'
-PermitRootLogin no
+  log "hardening SSH (login password dimatikan, root hanya lewat key)"
+  # sshd memakai nilai PERTAMA yang dibaca. Banyak provider menaruh
+  # drop-in sendiri (mis. 00-vpsmurah.conf) yang menyalakan lagi
+  # PasswordAuthentication/PermitRootLogin. Hapus directive itu dari
+  # drop-in lain, lalu pasang file kita dengan nama yang tetap aman.
+  for f in /etc/ssh/sshd_config.d/*.conf; do
+    [[ -e "$f" ]] || continue
+    [[ "$(basename "$f")" == "00-sales-hardening.conf" ]] && continue
+    sed -i -E '/^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication)[[:space:]]/d' "$f"
+  done
+  cat > /etc/ssh/sshd_config.d/00-sales-hardening.conf <<'EOF'
+PermitRootLogin prohibit-password
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 EOF
   if ! sshd -t; then
-    rm -f /etc/ssh/sshd_config.d/99-sales-hardening.conf
+    rm -f /etc/ssh/sshd_config.d/00-sales-hardening.conf
     die "konfigurasi sshd tidak valid; hardening dibatalkan"
   fi
   systemctl reload ssh
+  if sshd -T | grep -q '^passwordauthentication yes$'; then
+    warn "PasswordAuthentication masih aktif; periksa drop-in sshd lain."
+  fi
 else
   warn "public key untuk $DEPLOY_USER belum ada."
   warn "Hardening SSH DILEWATI supaya tidak terkunci. Tambahkan key lalu jalankan ulang skrip."
